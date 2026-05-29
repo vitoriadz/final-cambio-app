@@ -31,6 +31,10 @@ import java.io.InputStream
 import java.net.MalformedURLException
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
+import org.json.JSONObject
+import com.example.cambio.R
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,19 +44,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-// Modelo de dados para a cotação
+
 data class Cotacao(val moeda: String, val valor: String, val data: String)
 
 @Composable
 fun CurrencyConverterApp() {
     var cotacoes by remember { mutableStateOf<List<Cotacao>>(emptyList()) }
-    val coroutineScope = rememberCoroutineScope()
+    var cotaçãoAtualDolar by remember { mutableStateOf(5.30) } // Valor padrão caso a API falhe
 
-    // Carrega os dados quando a tela inicia
+
     LaunchedEffect(Unit) {
-        cotacoes = withContext(Dispatchers.IO) { buscarCotacoes() }
-    }
+        val lista = withContext(Dispatchers.IO) { buscarCotacoes() }
+        cotacoes = lista
 
+
+        val apiDolar = lista.find { it.moeda == "Dólar API" }?.valor?.toDoubleOrNull()
+        if (apiDolar != null) {
+            cotaçãoAtualDolar = apiDolar
+        }
+    }
 
     MaterialTheme {
         Column(
@@ -61,9 +71,9 @@ fun CurrencyConverterApp() {
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Imagem de dinheiro
+
             Image(
-                painter = painterResource(id = R.drawable.ic_money), // Substitua por sua imagem
+                painter = painterResource(id = R.drawable.ic_money),
                 contentDescription = stringResource(id = R.string.money_image_description),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
@@ -72,64 +82,67 @@ fun CurrencyConverterApp() {
             )
 
             Spacer(modifier = Modifier.height(16.dp))
-                // Campo para inserção do valor
-                var inputValue by remember { mutableStateOf("") }
-                BasicTextField(
-                    value = inputValue,
-                    onValueChange = { inputValue = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(15.dp),
-                    singleLine = true,
-                    decorationBox = { innerTextField ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(8.dp)
-                                .background(Color.LightGray),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            if (inputValue.isEmpty()) Text(
-                                stringResource(id = R.string.enter_value_hint),
-                                color = Color.Gray
-                            )
-                            innerTextField()
-                        }
+
+            var inputValue by remember { mutableStateOf("") }
+            BasicTextField(
+                value = inputValue,
+                onValueChange = { inputValue = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(15.dp),
+                singleLine = true,
+                decorationBox = { innerTextField ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(8.dp)
+                            .background(Color.LightGray),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (inputValue.isEmpty()) Text(
+                            stringResource(id = R.string.enter_value_hint),
+                            color = Color.Gray
+                        )
+                        innerTextField()
                     }
-               )
+                }
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Campo de seleção de conversão
-
             val conversionOptions = listOf(
-                stringResource(id = R.string.euro_to_real),
-                stringResource(id = R.string.real_to_euro),
                 stringResource(id = R.string.dollar_to_real),
-                stringResource(id = R.string.dollar_to_euro)
+                stringResource(id = R.string.real_to_dollar)
             )
+
             val locale = Resources.getSystem().configuration.locales[0].language
             val menuColor = if (locale == "pt") Color.LightGray else Color.Magenta
             var selectedConversion by remember { mutableStateOf(conversionOptions.first()) }
+
             DropdownMenuField(
                 options = conversionOptions,
                 selectedOption = selectedConversion,
                 onOptionSelected = { selectedConversion = it },
-                colorMenu=menuColor
+                colorMenu = menuColor
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Campo para exibição do resultado da conversão
+            val valorInserido = inputValue.toDoubleOrNull() ?: 0.0
+            val resultado = if (selectedConversion == stringResource(id = R.string.dollar_to_real)) {
+                valorInserido * cotaçãoAtualDolar
+            } else {
+                if (cotaçãoAtualDolar > 0) valorInserido / cotaçãoAtualDolar else 0.0
+            }
+
             Text(
-                text = stringResource(id = R.string.result_text, (inputValue.toDoubleOrNull() ?: 0.0) * 5.0),
+                text = stringResource(id = R.string.result_text, String.format("%.2f", resultado)),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Lista de últimas cotações
             Text(
                 text = stringResource(id = R.string.latest_quotes_title),
                 fontSize = 20.sp,
@@ -143,7 +156,7 @@ fun CurrencyConverterApp() {
             ) {
                 items(cotacoes) { cotacao ->
                     Text(
-                        text = "${cotacao.moeda}: ${cotacao.valor} (${cotacao.data})",
+                        text = "${cotacao.moeda}: R$ ${cotacao.valor} (${cotacao.data})",
                         modifier = Modifier.padding(vertical = 4.dp)
                     )
                 }
@@ -152,59 +165,90 @@ fun CurrencyConverterApp() {
     }
 }
 
-
-// Função suspensa que simula a busca de cotações
 suspend fun buscarCotacoes(): List<Cotacao> {
+    //testando data local
+    val dataAtual = LocalDate.now();
+
+    val formatador = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+    val dataFormatada = dataAtual.format(formatador)
+
+    val cotacaoApi = buscarCotacaoDolar(dataFormatada)
 
     return listOf(
-        Cotacao("Euro", "6.55", "09/02/2025"),
-        Cotacao("Euro", "6.58", "08/02/2025"),
-        Cotacao("Euro", "6.50", "07/02/2025"),
-        Cotacao("Dólar", "6.10", "09/02/2025"),
-        Cotacao("Dólar", "6.06", "08/02/2025"),
-        buscarCotacaoDolar("07/02/2025")
+        Cotacao("Euro (Fixo)", "6.55", "09/02/2025"),
+        Cotacao("Euro (Fixo)", "6.50", "07/02/2025"),
+        Cotacao("Dólar (Fixo)", "6.10", "09/02/2025"),
+        cotacaoApi
     )
 }
 
-//Recuperando a cotação do dia 07/02/2025
+// recuperando e tratando a cotação da API do Banco Central
 suspend fun buscarCotacaoDolar(data: String): Cotacao {
-    val response:String? =mLoad("https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoDolarDia(dataCotacao=@dataCotacao)?@dataCotacao=%2702-07-2025%27&\$top=100&\$format=json&\$select=cotacaoCompra,dataHoraCotacao")?.readText()
-    Log.v("Retorno:","retorno:"+response)
-    return Cotacao("Dólar", "5,75", data)
+    val partesData = data.split("/")
+    val dataFormatadaBc = "${partesData[1]}-${partesData[0]}-${partesData[2]}"
 
+    val urlString = "https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoDolarDia(dataCotacao=@dataCotacao)?@dataCotacao='$dataFormatadaBc'&\$top=1&\$format=json"
+
+    var valorCotacao = "Não disponível"
+
+    try {
+        val response = mLoad(urlString)?.readText()
+        Log.v("Retorno API", response ?: "Vazio")
+
+        if (!response.isNullOrEmpty()) {
+            val jsonObject = JSONObject(response)
+            val valueArray = jsonObject.getJSONArray("value")
+
+            if (valueArray.length() > 0) {
+                val primeiraCotacao = valueArray.getJSONObject(0)
+                val cotacaoCompra = primeiraCotacao.getDouble("cotacaoCompra")
+                valorCotacao = cotacaoCompra.toString()
+            } else {
+                valorCotacao = "Fim de semana/Feriado"
+            }
+        }
+    } catch (e: Exception) {
+        e.printStackTrace()
+        Log.e("Erro API", "Falha ao processar JSON: ${e.message}")
+    }
+
+    return Cotacao("Dólar API", valorCotacao, data)
 }
-suspend fun mLoad(string: String): BufferedReader? {
-    val url: URL = mStringToURL(string)!!
-    val connection: HttpsURLConnection?
+
+suspend fun mLoad(stringUrl: String): BufferedReader? {
+    val url: URL = mStringToURL(stringUrl.trim()) ?: return null
+    var connection: HttpsURLConnection? = null
     try {
         connection = url.openConnection() as HttpsURLConnection
-        connection.requestMethod= "GET"
-        connection.connectTimeout= 20000
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 20000
+        connection.readTimeout = 20000
         connection.connect()
 
-        Log.v("PDM", "Response Code: "+connection.responseCode)
-        Log.v("PDM", "Response: "+connection.responseMessage)
-
-        val inputStream: InputStream = connection.inputStream
-        val bufferedInputStream = BufferedInputStream(inputStream)
-        return bufferedInputStream.bufferedReader(Charsets.UTF_8)
+        if (connection.responseCode == HttpsURLConnection.HTTP_OK) {
+            val inputStream: InputStream = connection.inputStream
+            val bufferedInputStream = BufferedInputStream(inputStream)
+            return bufferedInputStream.bufferedReader(Charsets.UTF_8)
+        } else {
+            Log.v("PDM", "Erro no código de resposta: ${connection.responseCode}")
+        }
     } catch (e: IOException) {
         e.printStackTrace()
-        Log.v("PDM", "Erro de comunicação: "+e.message)
-
+        Log.v("PDM", "Erro de comunicação: " + e.message)
     }
     return null
 }
-// Function to convert string to URL
+
 private fun mStringToURL(string: String): URL? {
     try {
         return URL(string)
     } catch (e: MalformedURLException) {
         e.printStackTrace()
-        Log.v("PDM", "Erro de formatação da URL: "+e.message)
+        Log.v("PDM", "Erro de formatação da URL: " + e.message)
     }
     return null
 }
+
 @Composable
 fun DropdownMenuField(
     options: List<String>,
